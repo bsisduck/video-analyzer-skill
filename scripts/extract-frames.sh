@@ -245,7 +245,8 @@ if [[ "$SCENE_COUNT" -gt 0 ]]; then
             -y -loglevel warning 2>&1 \
             || echo "WARNING: key frame extraction failed at ${TIMESTAMP}s" >&2
     done < "$SCENE_FILE"
-    KEY_EXTRACTED=$(ls "${OUTPUT_DIR}"/key_frames/scene_*.jpg 2>/dev/null | wc -l | tr -d ' ')
+    # find, not an ls glob: with zero matches ls exits non-zero and pipefail + set -e would abort here.
+    KEY_EXTRACTED=$(find "${OUTPUT_DIR}/key_frames" -name 'scene_*.jpg' | wc -l | tr -d ' ')
     echo "Extracted: $KEY_EXTRACTED key frames at scene changes"
 fi
 
