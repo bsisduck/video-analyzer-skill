@@ -13,7 +13,7 @@ Follows the [Agent Skills](https://agentskills.io) open standard.
 - **Orientation-aware grids** — 4x4 landscape, 5x2 portrait, 4x3 square; rotation metadata from phone videos is honored
 - **Grids sized for the model** — montages stay at 1920px wide so they are not shrunk before analysis, with readable timestamps on every frame
 - **Scene change detection** — adjustable threshold, high-res key frames spread across the whole video
-- **Transcript from the best source** — existing subtitles first, then mlx-whisper (Apple Silicon) or openai-whisper
+- **Transcript from the best source** — existing subtitles first, then Cohere Transcribe or mlx-whisper (Apple Silicon), or openai-whisper
 - **Parallel subagent analysis** — grid, key frame, and audio agents run simultaneously
 - **Structured output** — a Markdown analysis document with timeline and scene breakdown
 
@@ -31,13 +31,14 @@ Follows the [Agent Skills](https://agentskills.io) open standard.
 
 - **ffmpeg** and **ffprobe** — frame extraction, audio processing
 - **python3** — metadata and JSON handling (standard library only)
-- A Whisper CLI — optional, only needed when the video has no subtitles and you want a transcript
+- A transcription CLI — optional, only needed when the video has no subtitles and you want a transcript
 
 ```bash
 brew install ffmpeg               # FFmpeg + ffprobe
 
 # transcription, pick one
-uv tool install mlx-whisper       # Apple Silicon: fastest
+uv tool install mlx-whisper       # Apple Silicon: any language
+uv tool install mlx-audio         # Apple Silicon: Cohere Transcribe, 14 languages, most accurate
 pip install -U openai-whisper     # any platform
 ```
 

@@ -5,15 +5,26 @@ Only non-obvious details. Claude knows how to use Whisper.
 ## Order of Preference
 
 1. **Existing subtitles** — embedded text streams (`extract-subtitles.sh`) or a sidecar `.srt`/`.vtt` next to the video. Instant, and usually more accurate than re-transcribing.
-2. **mlx-whisper** — Apple Silicon only. Runs `whisper-large-v3-turbo` on the GPU.
-3. **openai-whisper** — any platform.
+2. **Cohere Transcribe 2.0** — Apple Silicon, 14 languages. The most accurate in our Polish test; needs `WHISPER_LANGUAGE`.
+3. **mlx-whisper** — Apple Silicon only. Runs `whisper-large-v3-turbo` on the GPU.
+4. **openai-whisper** — any platform.
 
-`extract-audio.sh` picks between 2 and 3 itself (`WHISPER_BACKEND=auto`): mlx-whisper when `mlx_whisper` is on PATH on Apple Silicon, otherwise the `whisper` CLI, otherwise it skips transcription and says so.
+`extract-audio.sh` picks between 2, 3 and 4 itself (`WHISPER_BACKEND=auto`), using what is installed. Cohere comes first only when `WHISPER_LANGUAGE` is one of ar, de, el, en, es, fr, it, ja, ko, nl, pl, pt, vi, zh, because it cannot report an unsupported language and writes wrong text instead. Without a language, Cohere is used only if no Whisper CLI is installed. **Set `WHISPER_LANGUAGE` whenever the language is known.**
+
+Benchmark on an M2 Max, 10 minutes of clean read speech (FLEURS) per language, word error rate and total run time. Small test; noisy or multi-speaker audio was not measured:
+
+| Model | Polish | English | Time (pl / en) |
+|---|---|---|---|
+| Cohere 2.0 | 4.1% | 3.5% | 52 / 37 s |
+| Cohere 2.0 Nano | 6.9% | 4.2% | 22 / 17 s |
+| Whisper large-v3-turbo (mlx) | 5.4% | 5.3% | 24 / 16 s |
+| Whisper base (openai, CPU) | 28.7% | 10.2% | 217 / 351 s |
 
 ## Backends
 
 | Backend | Install | Model used | Notes |
 |---------|---------|------------|-------|
+| `cohere` | `uv tool install mlx-audio` | `CohereLabs/cohere-transcribe-2.0` (4 GB download). `COHERE_MODEL=CohereLabs/cohere-transcribe-2.0-nano` is faster (0.9 GB) | The `whisper_model` argument is ignored. Writes only `audio.json` |
 | `mlx` | `uv tool install mlx-whisper` | `mlx-community/whisper-large-v3-turbo` (override with `WHISPER_MLX_MODEL`) | The `whisper_model` argument is ignored. With `WHISPER_BACKEND=mlx` and no install, the script falls back to `uvx --from mlx-whisper`, which downloads the package on first use |
 | `openai` | `pip install -U openai-whisper` | The `whisper_model` argument | `base` for long videos (speed), `medium` for short ones (accuracy), `turbo` if the release supports it |
 | `none` | — | — | Audio, silence and volume only |

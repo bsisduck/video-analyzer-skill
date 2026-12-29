@@ -36,6 +36,9 @@ MAX_FPS = 120
 EXTENDED_FRAME_CAP = 60  # tighter cap for the transcription-led extended tier
 GRID_TARGET_WIDTH = 1920  # widest grid; stays under client/API downscale limits
 MAX_KEY_FRAMES = 20
+SENTENCE_END = (".", "?", "!", "\u2026", "\u3002", "\uff1f", "\uff01")
+MAX_CUE_SECONDS = 15.0   # longest transcript line built from word times
+MAX_CUE_GAP = 1.0        # a pause this long starts a new line
 
 TIME_RE = re.compile(r"^\d+(\.\d+)?$|^\d+:\d{1,2}(\.\d+)?$|^\d+:\d{1,2}:\d{1,2}(\.\d+)?$")
 NUMBER_RE = re.compile(r"^\d+(\.\d+)?$")
@@ -451,6 +454,36 @@ def read_cues(path):
     return cues
 
 
+def split_segment(segment):
+    """Break a segment that has word times into sentence-sized (start, end, text) cues.
+
+    Cohere returns blocks of about 30 seconds, too coarse to match with frames.
+    Text is sliced from the segment, so words without a time are not lost.
+    """
+    text = str(segment.get("text", ""))
+    whole = [(float(segment.get("start") or 0), float(segment.get("end") or 0), text.strip())]
+    cues, position, cue_from = [], 0, 0
+    start = end = None
+    for word in segment.get("words") or []:
+        token = str(word.get("word", "")).strip()
+        found = text.find(token, position) if token else -1
+        if found < 0 or word.get("start") is None or word.get("end") is None:
+            continue
+        word_start, word_end = float(word["start"]), float(word["end"])
+        if start is not None and (
+                text[cue_from:found].rstrip().endswith(SENTENCE_END)
+                or word_start - end > MAX_CUE_GAP or word_end - start > MAX_CUE_SECONDS):
+            cues.append((start, end, text[cue_from:found].strip()))
+            cue_from, start = found, None
+        if start is None:
+            start = word_start
+        end, position = word_end, found + len(token)
+    if start is None:
+        return whole
+    cues.append((start, end, text[cue_from:].strip()))
+    return cues
+
+
 def cmd_transcript(args):
     """Flatten a transcript into '[start - end] text' lines with absolute times.
 
@@ -463,8 +496,7 @@ def cmd_transcript(args):
             with open(source, encoding="utf-8") as handle:
                 data = json.load(handle)
             language = data.get("language", "unknown")
-            segments = [(float(s.get("start", 0)), float(s.get("end", 0)), str(s.get("text", "")).strip())
-                        for s in data.get("segments", [])]
+            segments = [cue for s in data.get("segments", []) for cue in split_segment(s)]
         else:
             segments = read_cues(source)
     except (OSError, ValueError) as error:

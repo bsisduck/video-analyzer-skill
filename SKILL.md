@@ -29,7 +29,8 @@ The request above (or the conversation, if it is empty) contains the video path 
 Requires `ffmpeg`, `ffprobe`, `python3`. Transcription is optional and needs one of:
 
 ```bash
-uv tool install mlx-whisper      # Apple Silicon: fastest, uses whisper-large-v3-turbo
+uv tool install mlx-whisper      # Apple Silicon: any language, uses whisper-large-v3-turbo
+uv tool install mlx-audio        # Apple Silicon: Cohere Transcribe 2.0, 14 languages, most accurate
 pip install -U openai-whisper    # any platform
 ```
 
@@ -95,7 +96,7 @@ Returns JSON. The fields that drive the next steps: `video_stream_index`, `fps_r
 | Long | 3-10 min | 1/10sec | base |
 | Extended | 10+ min | 1/20sec, lowered to fit 60 frames | base |
 
-Tiers are chosen from the effective duration (the time range, if one is set). The Whisper model column applies to the openai-whisper backend; mlx-whisper always uses `whisper-large-v3-turbo`.
+Tiers are chosen from the effective duration (the time range, if one is set). The Whisper model column applies to the openai-whisper backend; mlx-whisper always uses `whisper-large-v3-turbo`, and Cohere its own model.
 
 ### Step 2: Extract Frames and Transcript
 
@@ -113,6 +114,8 @@ bash ${CLAUDE_SKILL_DIR}/scripts/extract-audio.sh "<video_path>" "<work_dir>/aud
 # embedded subtitles
 bash ${CLAUDE_SKILL_DIR}/scripts/extract-subtitles.sh "<video_path>" "<work_dir>/subs" <subtitle_index>
 ```
+
+If the spoken language is known (the user said so, or the title or conversation makes it clear), put `WHISPER_LANGUAGE=<code>` before the `extract-audio.sh` command. It improves accuracy and lets the script use Cohere Transcribe when installed. Do not guess.
 
 Run frame extraction and the transcript step in parallel.
 
@@ -192,7 +195,7 @@ rm -rf "<work_dir>"
 | `scripts/extract-audio.sh` | Audio, silence detection, transcription | `<video_path> <out_dir> [model] [start] [end]` |
 | `scripts/extract-subtitles.sh` | Embedded subtitles to SRT | `<video_path> <out_dir> [subtitle_index]` |
 
-Environment switches: `VA_KEEP_FRAMES=1` (also write individual `frame_*.jpg`), `WHISPER_BACKEND=auto|mlx|openai|none`, `WHISPER_MLX_MODEL`, `WHISPER_LANGUAGE`.
+Environment switches: `VA_KEEP_FRAMES=1` (also write individual `frame_*.jpg`), `WHISPER_BACKEND=auto|cohere|mlx|openai|none`, `COHERE_MODEL`, `WHISPER_MLX_MODEL`, `WHISPER_LANGUAGE`.
 
 ## References
 
