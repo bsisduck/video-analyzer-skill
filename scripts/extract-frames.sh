@@ -175,7 +175,7 @@ MONTAGE_LIMIT_ARGS=("-frames:v" "$MONTAGE_LIMIT")
 echo "Frame limit: $EFFECTIVE_FRAME_LIMIT"
 
 # Extract individual frames as JPG
-ffmpeg -i "$INPUT" \
+ffmpeg -nostdin -i "$INPUT" \
     "${MAP_ARGS[@]}" \
     "${TIME_ARGS[@]}" \
     -vf "$FILTER" \
@@ -196,7 +196,7 @@ echo "=== Creating Montage Grids ==="
 GRID_CELL_WIDTH=640
 MONTAGE_FILTER="fps=${FPS},scale='min(${GRID_CELL_WIDTH},iw)':-2,drawtext=text='%{pts\\:hms}':x=5:y=5:fontsize=16:fontcolor=white:borderw=1:bordercolor=black,tile=${GRID_LAYOUT}"
 
-ffmpeg -i "$INPUT" \
+ffmpeg -nostdin -i "$INPUT" \
     "${MAP_ARGS[@]}" \
     "${TIME_ARGS[@]}" \
     -vf "$MONTAGE_FILTER" \
@@ -212,7 +212,7 @@ echo "Created: $GRIDS montage grids (${GRID_LAYOUT})"
 echo ""
 echo "=== Scene Change Detection ==="
 SCENE_FILE="${OUTPUT_DIR}/scene_changes.txt"
-ffmpeg -i "$INPUT" \
+ffmpeg -nostdin -i "$INPUT" \
     "${MAP_ARGS[@]}" \
     "${TIME_ARGS[@]}" \
     -vf "select='gt(scene,0.3)',showinfo" \
@@ -232,7 +232,9 @@ if [[ "$SCENE_COUNT" -gt 0 ]]; then
         # Format timestamp for filename (replace . with _)
         TS_SAFE=$(echo "$TIMESTAMP" | tr '.' '_')
         OUTFILE="${OUTPUT_DIR}/key_frames/scene_$(printf '%02d' $KEY_IDX)_${TS_SAFE}s.jpg"
-        ffmpeg -i "$INPUT" \
+        # -nostdin: ffmpeg otherwise reads this loop's stdin (SCENE_FILE) and corrupts later timestamps.
+        # One bad key frame (e.g. a timestamp at EOF) must not abort the run before metadata.json.
+        ffmpeg -nostdin -i "$INPUT" \
             "${MAP_ARGS[@]}" \
             -ss "$TIMESTAMP" \
             -frames:v 1 \
@@ -240,9 +242,11 @@ if [[ "$SCENE_COUNT" -gt 0 ]]; then
             -q:v 1 \
             -update 1 \
             "$OUTFILE" \
-            -y -loglevel warning 2>&1
+            -y -loglevel warning 2>&1 \
+            || echo "WARNING: key frame extraction failed at ${TIMESTAMP}s" >&2
     done < "$SCENE_FILE"
-    KEY_EXTRACTED=$(ls "${OUTPUT_DIR}"/key_frames/scene_*.jpg 2>/dev/null | wc -l | tr -d ' ')
+    # find, not an ls glob: with zero matches ls exits non-zero and pipefail + set -e would abort here.
+    KEY_EXTRACTED=$(find "${OUTPUT_DIR}/key_frames" -name 'scene_*.jpg' | wc -l | tr -d ' ')
     echo "Extracted: $KEY_EXTRACTED key frames at scene changes"
 fi
 
