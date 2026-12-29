@@ -87,6 +87,11 @@ echo "Extracting audio to WAV (16kHz mono)..."
 ffmpeg -nostdin -hide_banner -loglevel error -y \
     ${SEEK_ARGS[@]+"${SEEK_ARGS[@]}"} -i "$INPUT" \
     -map 0:a:0 -vn -acodec pcm_s16le -ar 16000 -ac 1 "$AUDIO_FILE"
+WAV_BYTES=$(wc -c < "$AUDIO_FILE" | tr -d ' ')
+if [[ "$WAV_BYTES" -le 100 ]]; then   # header only
+    rm -f "$AUDIO_FILE"
+    fail "no audio in the range ${START_TIME:-start} - ${END_TIME:-end}. Is the start past the end of the video?"
+fi
 echo "Audio extracted: $AUDIO_FILE"
 
 echo ""
@@ -107,6 +112,8 @@ ffmpeg -nostdin -hide_banner -i "$AUDIO_FILE" \
     -f null - 2>&1 | grep -E "(mean_volume|max_volume)" > "$VOLUME_FILE" || true
 [[ -s "$VOLUME_FILE" ]] && cat "$VOLUME_FILE"
 
+# Both Whisper CLIs run without conditioning on previous text: with it, one
+# repeated sentence can feed itself and replace the rest of a long recording.
 # --- Pick a transcription backend -------------------------------------------
 is_apple_silicon() { [[ "$(uname -s)" == "Darwin" && "$(uname -m)" == "arm64" ]]; }
 
@@ -154,6 +161,7 @@ case "$BACKEND" in
         "${WHISPER_CMD[@]}" "$AUDIO_FILE" \
             --model "$MLX_MODEL" \
             --output-dir "$OUTPUT_DIR" --output-name audio --output-format all \
+            --condition-on-previous-text False \
             --verbose False ${LANG_ARGS[@]+"${LANG_ARGS[@]}"} 2>&1 || TRANSCRIBE_ERROR="mlx_whisper exited with an error"
         ;;
     openai)
@@ -170,6 +178,7 @@ case "$BACKEND" in
         fi
         "${WHISPER_CMD[@]}" "$AUDIO_FILE" \
             --model "$MODEL" \
+            --condition_on_previous_text False \
             --output_dir "$OUTPUT_DIR" ${FORMAT_ARGS[@]+"${FORMAT_ARGS[@]}"} \
             --verbose False ${LANG_ARGS[@]+"${LANG_ARGS[@]}"} 2>&1 || TRANSCRIBE_ERROR="whisper exited with an error"
         ;;

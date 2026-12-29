@@ -28,6 +28,7 @@ The first run of any model downloads it (tiny ~75 MB, large-v3-turbo ~1.6 GB).
 - openai-whisper releases before 2023 have no `--output_format` and no JSON output. The script detects this and builds `transcript.txt` from the `.srt` instead, but the language is then reported as `unknown`. Upgrade when you can.
 - A stale openai-whisper can also crash outright against newer dependencies. The script then exits with code `3` and sets `transcription_error` in `audio_metadata.json`; the WAV, silence and volume files are still valid.
 - Auto-detection picks the wrong language on short or music-heavy clips. Set `WHISPER_LANGUAGE` (e.g. `pl`) when the language is known.
+- Both Whisper backends run with `condition_on_previous_text` off. With it on, large-v3-turbo can lock onto one sentence and repeat it for the rest of a long recording.
 - Whisper invents text over silence and music ("Thank you for watching"). Cross-check suspicious lines against `silence.txt`.
 - Image-based subtitle formats (DVD, Blu-ray PGS) cannot be extracted as text; `video-info.sh` leaves them out of `subtitle_streams`.
 
