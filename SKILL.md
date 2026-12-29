@@ -19,7 +19,7 @@ The request above (or the conversation, if it is empty) contains the video path 
 - Phone videos are often stored rotated. Trust `orientation` and `grid_layout` from `video-info.sh` rather than the raw width and height.
 - Timestamps burned into grids and key frames, and the times in `transcript.txt`, are always absolute video time, including when a time range is used.
 - Whisper's own files (`audio.json`, `audio.srt`) are relative to the range start. Use `transcript.txt`.
-- When the requested rate would exceed the frame budget (200 frames, 60 for videos over 10 minutes), `video-info.sh` lowers `fps_rate` so the frames still cover the whole range, and sets `fps_capped: true`. Tell the user the effective rate; suggest a time range if they need the denser sampling.
+- When the requested rate would exceed the frame budget (200 frames, 60 for videos over 10 minutes, 1000 with a custom fps), `video-info.sh` lowers `fps_rate` so the frames still cover the whole range, and sets `fps_capped: true`. Tell the user the effective rate; suggest a time range if they need the denser sampling.
 - Scene detection threshold defaults to `0.3`. For static content (presentations, screen recordings) use `0.1`; for fast action (games, sports) use `0.4`.
 - Scripts clear their own previous output, so re-running into the same work directory is safe.
 - Always verify extraction produced output before dispatching analysis agents.

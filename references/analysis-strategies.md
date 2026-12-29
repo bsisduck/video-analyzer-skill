@@ -121,6 +121,6 @@ A grid shows each frame for roughly 100-340 tokens depending on tier and layout,
 | Medium (1-3min) | 60-180 | 4-12 grids | 6-18 grids |
 | Long (3-10min) | 18-60 | 2-4 grids | 2-6 grids |
 | Extended (10+min) | ≤60 | ≤4 grids | ≤6 grids |
-| Custom | ≤200 | ≤13 grids | ≤20 grids |
+| Custom | ≤1000 | ≤63 grids | ≤100 grids |
 
 `video-info.sh` reports the exact count as `expected_grids`. Multiply by the per-grid cost above to estimate visual tokens before dispatching agents.

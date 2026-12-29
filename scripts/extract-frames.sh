@@ -3,7 +3,7 @@
 # Usage: extract-frames.sh <input_video> <output_dir> <fps_rate> [max_frames] [stream_index] [grid_layout] [start_time] [end_time] [scene_threshold]
 # Example: extract-frames.sh video.mp4 /tmp/frames 2 0 auto 4x4
 # fps_rate:        2 (2/sec), 1 (1/sec), 0.1 (1/10sec), 0.05 (1/20sec)
-# max_frames:      stop sampling after N frames, 0 = unlimited (default: 0)
+# max_frames:      stop sampling after N frames, up to 1000; 0 = the 1000-frame safety cap (default: 0)
 # stream_index:    absolute video stream index, or "auto" to skip thumbnails (default: auto)
 # grid_layout:     COLSxROWS tile layout for montage grids (default: 4x4)
 # start/end_time:  seconds, MM:SS or HH:MM:SS; "" to leave open
@@ -34,6 +34,9 @@ HELPER="$SCRIPT_DIR/vahelper.py"
 GRID_TARGET_WIDTH=1920   # widest montage; larger images get downscaled before analysis
 KEY_FRAME_EDGE=1280      # longest edge of a key frame
 MAX_KEY_FRAMES=20
+MAX_FPS=120
+MAX_FRAME_CAP=1000       # same as CUSTOM_FRAME_CAP in vahelper.py
+MAX_GRID_DIM=10
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
 
@@ -44,9 +47,15 @@ fail() { echo "ERROR: $*" >&2; exit 1; }
 NUMBER_RE='^[0-9]+([.][0-9]+)?$'
 [[ "$FPS" =~ $NUMBER_RE ]] || fail "fps_rate must be a positive number, got: $FPS"
 [[ "$FPS" =~ ^0+([.]0+)?$ ]] && fail "fps_rate must be greater than 0"
+awk -v n="$FPS" -v max="$MAX_FPS" 'BEGIN { exit !(n <= max) }' || fail "fps_rate must be at most ${MAX_FPS}, got: $FPS"
 [[ "$MAX_FRAMES" =~ ^[0-9]+$ ]] || fail "max_frames must be a whole number, got: $MAX_FRAMES"
+[[ "${#MAX_FRAMES}" -le 9 ]] || fail "max_frames must be at most ${MAX_FRAME_CAP}"
+MAX_FRAMES=$((10#$MAX_FRAMES))
+[[ "$MAX_FRAMES" -le "$MAX_FRAME_CAP" ]] || fail "max_frames must be at most ${MAX_FRAME_CAP}, got: $MAX_FRAMES"
+[[ "$MAX_FRAMES" -gt 0 ]] || MAX_FRAMES="$MAX_FRAME_CAP"
 [[ "$STREAM_INDEX" == "auto" || "$STREAM_INDEX" =~ ^[0-9]+$ ]] || fail "stream_index must be a number or 'auto', got: $STREAM_INDEX"
 [[ "$GRID_LAYOUT" =~ ^[1-9][0-9]?x[1-9][0-9]?$ ]] || fail "grid_layout must look like 4x4, got: $GRID_LAYOUT"
+[[ "${GRID_LAYOUT%x*}" -le "$MAX_GRID_DIM" && "${GRID_LAYOUT#*x}" -le "$MAX_GRID_DIM" ]] || fail "grid_layout must be at most ${MAX_GRID_DIM}x${MAX_GRID_DIM}, got: $GRID_LAYOUT"
 [[ "$SCENE_THRESHOLD" =~ $NUMBER_RE ]] || fail "scene_threshold must be a number between 0 and 1, got: $SCENE_THRESHOLD"
 
 # Absolute paths: ffmpeg runs from inside the output directory (so filter
@@ -64,6 +73,7 @@ if [[ -n "$START_TIME" ]]; then
 fi
 if [[ -n "$END_TIME" ]]; then
     END_SEC=$(python3 "$HELPER" seconds "$END_TIME")
+    awk -v s="${START_SEC:-0}" -v e="$END_SEC" 'BEGIN { exit !(e > s) }' || fail "end_time must be greater than start_time"
     SEEK_ARGS+=(-to "$END_SEC")
 fi
 
@@ -101,11 +111,8 @@ echo ""
 # kept, which also guarantees at least one frame for very short ranges.
 SLOT="floor((t-(${START_OFFSET}))*${FPS})"
 PREV_SLOT="floor((prev_selected_t-(${START_OFFSET}))*${FPS})"
-SAMPLE="select='isnan(prev_selected_t)+gt(${SLOT},${PREV_SLOT})'"
-if [[ "$MAX_FRAMES" -gt 0 ]]; then
-    SAMPLE="${SAMPLE},trim=end_frame=${MAX_FRAMES}"
-    echo "Frame limit: $MAX_FRAMES"
-fi
+SAMPLE="select='isnan(prev_selected_t)+gt(${SLOT},${PREV_SLOT})',trim=end_frame=${MAX_FRAMES}"
+echo "Frame limit: $MAX_FRAMES"
 
 # drawtext's pts function takes an offset; subtracting the container start
 # offset makes the burned-in time start at 0 like a player does.
@@ -181,7 +188,7 @@ if [[ -n "$PICKS" ]]; then
                 -map "0:${STREAM_INDEX}" -frames:v 1 -vf "$KEY_FILTER" \
                 -q:v 2 -update 1 "$OUTFILE" || true
         fi
-        [[ -s "$OUTFILE" ]] || echo "WARNING: could not extract key frame at ${TIMESTAMP}s" >&2
+        [[ -s "$OUTFILE" ]] || echo "WARNING: key frame extraction failed at ${TIMESTAMP}s" >&2
     done <<< "$PICKS"
 fi
 

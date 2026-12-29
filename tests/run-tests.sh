@@ -138,13 +138,14 @@ eq "MM:SS time range" "$(j range2.json 'd["effective_duration"]')" "4.0"
 
 bash "$SCRIPTS/video-info.sh" "$CLIP" 100 > capped.json
 eq "custom tier" "$(j capped.json 'd["tier"]')" "custom"
-eq "frame budget enforced" "$(j capped.json 'd["expected_frames"]')" "200"
-check "rate lowered to cover the whole clip" jt capped.json 'd["fps_capped"] and abs(d["fps_rate"] * d["effective_duration"] - 200) < 1'
+eq "frame budget enforced" "$(j capped.json 'd["expected_frames"]')" "1000"
+check "rate lowered to cover the whole clip" jt capped.json 'd["fps_capped"] and abs(d["fps_rate"] * d["effective_duration"] - 1000) < 1'
 eq "requested rate kept for reporting" "$(j capped.json 'd["requested_fps"]')" "100.0"
 
 refute "rejects an inverted time range" bash "$SCRIPTS/video-info.sh" "$CLIP" "" 8 4
 refute "rejects a missing file" bash "$SCRIPTS/video-info.sh" "$WORK/absent.mp4"
 refute "rejects a non-numeric fps" bash "$SCRIPTS/video-info.sh" "$CLIP" fast
+refute "rejects an fps above 120" bash "$SCRIPTS/video-info.sh" "$CLIP" 121
 refute "rejects a nan fps" bash "$SCRIPTS/video-info.sh" "$CLIP" nan
 bash "$SCRIPTS/video-info.sh" "12:30 talk.mp4" > colon.json 2>/dev/null
 eq "relative name containing a colon" "$(j colon.json 'd["has_audio"]')" "True"
@@ -229,9 +230,18 @@ eq "VA_KEEP_FRAMES writes individual frames" "$(count "$OUT" 'frame_*.jpg')" "12
 refute "rejects filter injection in fps" bash "$SCRIPTS/extract-frames.sh" "$CLIP" "$OUT" "2,drawtext=text=x"
 refute "rejects zero fps" bash "$SCRIPTS/extract-frames.sh" "$CLIP" "$OUT" 0
 refute "rejects a bad grid layout" bash "$SCRIPTS/extract-frames.sh" "$CLIP" "$OUT" 2 0 auto 4by4
+refute "rejects an fps above 120" bash "$SCRIPTS/extract-frames.sh" "$CLIP" "$OUT" 121
+refute "rejects max_frames above 1000" bash "$SCRIPTS/extract-frames.sh" "$CLIP" "$OUT" 2 1001
+refute "rejects an oversized grid" bash "$SCRIPTS/extract-frames.sh" "$CLIP" "$OUT" 2 0 auto 11x4
+refute "rejects an inverted time range" bash "$SCRIPTS/extract-frames.sh" "$CLIP" "$OUT" 2 0 auto 4x4 8 4
 refute "rejects a bad threshold" bash "$SCRIPTS/extract-frames.sh" "$CLIP" "$OUT" 2 0 auto 4x4 "" "" "0.3:x"
 refute "rejects a start past the end" bash "$SCRIPTS/extract-frames.sh" "$CLIP" "$OUT" 2 0 auto 4x4 50 60
 refute "rejects a missing file" bash "$SCRIPTS/extract-frames.sh" "$WORK/absent.mp4" "$OUT" 2
+
+section "Key-frame loop regressions"
+for regression in "$ROOT"/tests/test_*.sh; do
+    check "$(basename "$regression")" bash "$regression"
+done
 
 # ---------------------------------------------------------- extract-audio --
 section "extract-audio.sh"
