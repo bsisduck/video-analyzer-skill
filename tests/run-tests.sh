@@ -269,6 +269,7 @@ eq "audio found for the colon name" "$(j "$A" 'd["has_audio"]')" "True"
 check "relative name starting with a dash" env WHISPER_BACKEND=none bash "$SCRIPTS/extract-audio.sh" "-dash.mp4" "$AOUT"
 eq "audio found and source recorded for the dash name" "$(j "$A" 'd["has_audio"], d["source"]')" "(True, '-dash.mp4')"
 
+refute "rejects a start past the end" env WHISPER_BACKEND=none bash "$SCRIPTS/extract-audio.sh" "$CLIP" "$AOUT" base 50 60
 refute "rejects an unknown backend" env WHISPER_BACKEND=cloud bash "$SCRIPTS/extract-audio.sh" "$CLIP" "$AOUT"
 refute "rejects a bad model name" env WHISPER_BACKEND=none bash "$SCRIPTS/extract-audio.sh" "$CLIP" "$AOUT" 'base;ls'
 refute "rejects a missing file" bash "$SCRIPTS/extract-audio.sh" "$WORK/absent.mp4" "$AOUT"
@@ -279,6 +280,7 @@ mkdir -p "$FAKE/modern" "$FAKE/legacy" "$FAKE/broken"
 cat > "$FAKE/modern/whisper" <<'SH'
 #!/usr/bin/env bash
 if [[ "$1" == "--help" ]]; then echo "usage: whisper [--output_format {txt,json,all}] audio"; exit 0; fi
+[[ "$*" == *"--condition_on_previous_text False"* ]] || { echo "must not condition on previous text" >&2; exit 2; }
 while [[ $# -gt 0 ]]; do [[ "$1" == "--output_dir" ]] && dir="$2"; shift; done
 echo '{"language": "en", "segments": [{"start": 0.5, "end": 2.0, "text": " fake modern words"}]}' > "$dir/audio.json"
 SH
