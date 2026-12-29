@@ -37,7 +37,7 @@ The data flow is a contract between `SKILL.md` and the scripts — changing one 
 
 1. `video-info.sh` is a thin wrapper over `vahelper.py info`, the decision-maker. Its JSON (`tier`, `fps_rate`, `max_frames`, `video_stream_index`, `grid_layout`, `whisper_model`, `work_dir`, `has_subtitles`, …) is read by the agent and passed as positional args to the other scripts.
 2. `extract-frames.sh` runs **one** ffmpeg decode with a `split` filter graph: sampled frames → `tile` montage grids, and every frame → scene scoring. It then extracts one key frame per scene change with fast input seeking, and writes `metadata.json` (including which timestamps each grid covers), which SKILL.md Step 3 uses to verify extraction.
-3. `extract-audio.sh` produces 16kHz mono WAV, silence/volume reports, and a transcript via whichever Whisper backend is available. `extract-subtitles.sh` is the cheaper alternative when the file already has text subtitles.
+3. `extract-audio.sh` produces 16kHz mono WAV, silence/volume reports, and a transcript via whichever backend is available (Cohere Transcribe, mlx-whisper, openai-whisper). `extract-subtitles.sh` is the cheaper alternative when the file already has text subtitles.
 4. SKILL.md Steps 4–5 fan out grid / key-frame / audio subagents over those files and synthesize `<video_name>_analysis.md` next to the source video. Prompt templates and token budgets are in `references/analysis-strategies.md`.
 
 `scripts/vahelper.py` (stdlib only) holds everything that needs JSON, floating point, or stream selection, so there is exactly one implementation of each and every JSON file is produced by `json.dump`. Bash scripts call its subcommands; do not reintroduce inline `python3 -c` snippets or heredoc JSON.
@@ -58,6 +58,7 @@ The data flow is a contract between `SKILL.md` and the scripts — changing one 
 
 - **Script signatures**: each script's header comment and usage string, the SKILL.md workflow and "Scripts" table, and README "Scripts (standalone usage)".
 - **Tier table**: `cmd_info` in `vahelper.py` (source of truth), SKILL.md, README, and `references/analysis-strategies.md`.
+- **Cohere language list**: `cohere_supports` in `extract-audio.sh` and `references/transcription-guide.md`.
 - **Text subtitle codec list**: `TEXT_SUBTITLE_CODECS` in `vahelper.py` and the `case` in `extract-subtitles.sh`.
 
 ## Constraints
@@ -68,4 +69,4 @@ The data flow is a contract between `SKILL.md` and the scripts — changing one 
 - Key frames use a fast input seek and fall back to decoding from the start when the seek yields nothing.
 - `-fps_mode vfr` is used when the installed ffmpeg has it, `-vsync vfr` otherwise. Tested on ffmpeg 7.1 only.
 - `extract-audio.sh` exits `3` when audio was extracted but transcription failed, and `0` when there is simply no audio or no transcription tool. SKILL.md relies on that distinction.
-- Positional arguments are kept backward compatible; new options go at the end or into environment variables (`VA_KEEP_FRAMES`, `WHISPER_BACKEND`, `WHISPER_MLX_MODEL`, `WHISPER_LANGUAGE`).
+- Positional arguments are kept backward compatible; new options go at the end or into environment variables (`VA_KEEP_FRAMES`, `WHISPER_BACKEND`, `COHERE_MODEL`, `WHISPER_MLX_MODEL`, `WHISPER_LANGUAGE`).

@@ -276,7 +276,7 @@ refute "rejects a missing file" bash "$SCRIPTS/extract-audio.sh" "$WORK/absent.m
 
 # Stand-in whisper CLIs, so backend handling is tested without models or network.
 FAKE="$WORK/fakebin"
-mkdir -p "$FAKE/modern" "$FAKE/legacy" "$FAKE/broken"
+mkdir -p "$FAKE/cohere" "$FAKE/modern" "$FAKE/legacy" "$FAKE/broken"
 cat > "$FAKE/modern/whisper" <<'SH'
 #!/usr/bin/env bash
 if [[ "$1" == "--help" ]]; then echo "usage: whisper [--output_format {txt,json,all}] audio"; exit 0; fi
@@ -296,11 +296,33 @@ cat > "$FAKE/broken/whisper" <<'SH'
 if [[ "$1" == "--help" ]]; then echo "usage: whisper [--output_format {txt,json,all}] audio"; exit 0; fi
 echo "Traceback: tokenizer exploded" >&2; exit 1
 SH
-chmod +x "$FAKE"/*/whisper
+cat > "$FAKE/cohere/mlx_audio.stt.generate" <<'SH'
+#!/usr/bin/env bash
+while [[ $# -gt 0 ]]; do
+    [[ "$1" == "--output-path" ]] && out="$2"
+    [[ "$1" == "--language" ]] && lang="$2"
+    shift
+done
+echo '{"text": "", "segments": [{"start": 0, "end": 4, "text": "Lang '"$lang"'. Two.", "words": [{"word": "Lang", "start": 0.5, "end": 0.8}, {"word": "'"$lang"'.", "start": 0.8, "end": 1}, {"word": "Two.", "start": 2, "end": 3}]}]}' > "$out.json"
+SH
+cp "$FAKE/modern/whisper" "$FAKE/cohere/whisper"
+chmod +x "$FAKE"/*/*
 
 check "modern whisper CLI" env PATH="$FAKE/modern:$PATH" WHISPER_BACKEND=openai bash "$SCRIPTS/extract-audio.sh" "$CLIP" "$AOUT" base 4 8
 eq "JSON transcript shifted to absolute time" "$(cat "$AOUT/transcript.txt" 2>/dev/null)" "[00:00:04.500 - 00:00:06.000] fake modern words"
 eq "language recorded" "$(j "$A" 'd["language"]')" "en"
+
+check "cohere backend" env PATH="$FAKE/cohere:$PATH" WHISPER_BACKEND=cohere bash "$SCRIPTS/extract-audio.sh" "$CLIP" "$AOUT" base 4 8
+eq "cohere blocks split into timed sentences" "$(cat "$AOUT/transcript.txt" 2>/dev/null)" "$(printf '%s\n' '[00:00:04.500 - 00:00:05.000] Lang auto.' '[00:00:06.000 - 00:00:07.000] Two.')"
+refute "cohere rejects an unsupported language" env PATH="$FAKE/cohere:$PATH" WHISPER_BACKEND=cohere WHISPER_LANGUAGE=cs bash "$SCRIPTS/extract-audio.sh" "$CLIP" "$AOUT"
+if [[ "$(uname -s)-$(uname -m)" == "Darwin-arm64" ]]; then
+    cp "$FAKE/modern/whisper" "$FAKE/cohere/mlx_whisper"
+    # the stand-in mlx_whisper always fails, so only the chosen backend is checked
+    for pair in pl:cohere cs:mlx :mlx; do
+        env PATH="$FAKE/cohere:$PATH" WHISPER_LANGUAGE="${pair%%:*}" bash "$SCRIPTS/extract-audio.sh" "$CLIP" "$AOUT" >/dev/null 2>&1
+        eq "auto backend for language '${pair%%:*}'" "$(j "$A" 'd["backend"]')" "${pair##*:}"
+    done
+fi
 
 check "legacy whisper CLI without --output_format" env PATH="$FAKE/legacy:$PATH" WHISPER_BACKEND=openai bash "$SCRIPTS/extract-audio.sh" "$CLIP" "$AOUT" base
 eq "SRT fallback transcript" "$(cat "$AOUT/transcript.txt" 2>/dev/null)" "[00:00:00.500 - 00:00:02.000] fake legacy words"

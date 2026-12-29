@@ -193,6 +193,21 @@ class TranscriptTest(unittest.TestCase):
             self.assertEqual(buffer.getvalue().strip(), "2\ten")
 
 
+    def test_word_times_split_long_segments_into_sentences(self):
+        words = [("Hello", 1.0, 1.4), ("there.", 1.4, 2.0), ("Next", 2.2, 2.5), ("one", 2.5, 2.8), ("late", 9.0, 9.4)]
+        segment = {"start": 0.0, "end": 30.0, "text": "Hello there. Next (untimed) one late end.",
+                   "words": [{"word": w, "start": s, "end": e} for w, s, e in words]}
+        self.assertEqual(vahelper.split_segment(segment), [
+            (1.0, 2.0, "Hello there."),
+            (2.2, 2.8, "Next (untimed) one"),
+            (9.0, 9.4, "late end."),
+        ])
+
+    def test_segment_without_usable_words_is_kept_whole(self):
+        self.assertEqual(vahelper.split_segment({"start": 1, "end": 2, "text": " Hi "}), [(1.0, 2.0, "Hi")])
+        self.assertEqual(vahelper.split_segment({"start": 1, "end": 2, "text": "Hi", "words": [{"word": "x", "start": 1, "end": 2}]}),
+                         [(1.0, 2.0, "Hi")])
+
     def test_srt_and_vtt_cues(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = os.path.join(tmp, "transcript.txt")

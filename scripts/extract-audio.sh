@@ -6,9 +6,12 @@
 # start/end_time: seconds, MM:SS or HH:MM:SS; "" to leave open
 #
 # Environment:
-#   WHISPER_BACKEND    auto (default) | mlx | openai | none
-#                      auto prefers mlx_whisper on Apple Silicon when it is installed,
-#                      then the openai-whisper CLI, and skips transcription otherwise.
+#   WHISPER_BACKEND    auto (default) | cohere | mlx | openai | none
+#                      auto uses the first one installed: cohere (Apple Silicon, only when
+#                      WHISPER_LANGUAGE is one it supports), mlx_whisper (Apple Silicon),
+#                      openai-whisper, then cohere with language detection.
+#   COHERE_MODEL       model repo for the cohere backend
+#                      (default: CohereLabs/cohere-transcribe-2.0; faster: ...-2.0-nano)
 #   WHISPER_MLX_MODEL  model repo for the mlx backend
 #                      (default: mlx-community/whisper-large-v3-turbo)
 #   WHISPER_LANGUAGE   language code, e.g. "en" (default: auto-detect)
@@ -31,6 +34,7 @@ START_TIME="${4:-}"
 END_TIME="${5:-}"
 BACKEND="${WHISPER_BACKEND:-auto}"
 MLX_MODEL="${WHISPER_MLX_MODEL:-mlx-community/whisper-large-v3-turbo}"
+COHERE_MODEL="${COHERE_MODEL:-CohereLabs/cohere-transcribe-2.0}"
 LANGUAGE="${WHISPER_LANGUAGE:-}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -39,7 +43,7 @@ HELPER="$SCRIPT_DIR/vahelper.py"
 fail() { echo "ERROR: $*" >&2; exit 1; }
 
 [[ -f "$INPUT" ]] || fail "File not found: $INPUT"
-[[ "$BACKEND" =~ ^(auto|mlx|openai|none)$ ]] || fail "WHISPER_BACKEND must be auto, mlx, openai or none, got: $BACKEND"
+[[ "$BACKEND" =~ ^(auto|cohere|mlx|openai|none)$ ]] || fail "WHISPER_BACKEND must be auto, cohere, mlx, openai or none, got: $BACKEND"
 [[ "$MODEL" =~ ^[A-Za-z0-9._-]+$ ]] || fail "invalid whisper model name: $MODEL"
 [[ -z "$LANGUAGE" || "$LANGUAGE" =~ ^[A-Za-z-]+$ ]] || fail "invalid WHISPER_LANGUAGE: $LANGUAGE"
 
@@ -112,23 +116,46 @@ ffmpeg -nostdin -hide_banner -i "$AUDIO_FILE" \
     -f null - 2>&1 | grep -E "(mean_volume|max_volume)" > "$VOLUME_FILE" || true
 [[ -s "$VOLUME_FILE" ]] && cat "$VOLUME_FILE"
 
-# Both Whisper CLIs run without conditioning on previous text: with it, one
-# repeated sentence can feed itself and replace the rest of a long recording.
 # --- Pick a transcription backend -------------------------------------------
 is_apple_silicon() { [[ "$(uname -s)" == "Darwin" && "$(uname -m)" == "arm64" ]]; }
+
+# Cohere cannot report that a language is outside its list; it would write
+# wrong text instead. So auto only prefers it when the language is known.
+cohere_supports() {
+    case "$1" in
+        ar|de|el|en|es|fr|it|ja|ko|nl|pl|pt|vi|zh) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+has_cohere() { is_apple_silicon && command -v mlx_audio.stt.generate &>/dev/null; }
 
 WHISPER_CMD=()
 case "$BACKEND" in
     auto)
-        if is_apple_silicon && command -v mlx_whisper &>/dev/null; then
+        if has_cohere && cohere_supports "$LANGUAGE"; then
+            BACKEND="cohere"; WHISPER_CMD=(mlx_audio.stt.generate)
+        elif is_apple_silicon && command -v mlx_whisper &>/dev/null; then
             BACKEND="mlx"; WHISPER_CMD=(mlx_whisper)
         elif command -v whisper &>/dev/null; then
             BACKEND="openai"; WHISPER_CMD=(whisper)
+        elif has_cohere && [[ -z "$LANGUAGE" ]]; then
+            BACKEND="cohere"; WHISPER_CMD=(mlx_audio.stt.generate)
         else
             BACKEND="none"
             echo ""
-            echo "WARNING: no transcription tool found (looked for mlx_whisper and whisper)."
+            echo "WARNING: no transcription tool found (looked for mlx_whisper, whisper and mlx_audio.stt.generate)."
             echo "Install one: 'uv tool install mlx-whisper' (Apple Silicon) or 'pip install openai-whisper'."
+        fi
+        ;;
+    cohere)
+        [[ -z "$LANGUAGE" ]] || cohere_supports "$LANGUAGE" \
+            || fail "the cohere backend does not support WHISPER_LANGUAGE=$LANGUAGE (use ar de el en es fr it ja ko nl pl pt vi zh, or another backend)"
+        if command -v mlx_audio.stt.generate &>/dev/null; then
+            WHISPER_CMD=(mlx_audio.stt.generate)
+        elif command -v uvx &>/dev/null; then
+            WHISPER_CMD=(uvx --from mlx-audio mlx_audio.stt.generate)
+        else
+            fail "WHISPER_BACKEND=cohere needs mlx-audio (uv tool install mlx-audio) or uvx on PATH"
         fi
         ;;
     mlx)
@@ -154,7 +181,17 @@ TRANSCRIBED="false"
 TRANSCRIBE_ERROR=""
 USED_MODEL=""
 echo ""
+# Both Whisper CLIs run without conditioning on previous text: with it, one
+# repeated sentence can feed itself and replace the rest of a long recording.
 case "$BACKEND" in
+    cohere)
+        USED_MODEL="$COHERE_MODEL"
+        echo "=== Transcription (Cohere Transcribe, $USED_MODEL) ==="
+        "${WHISPER_CMD[@]}" --model "$COHERE_MODEL" --audio "$AUDIO_FILE" \
+            --output-path "${OUTPUT_DIR}/audio" --format json \
+            --language "${LANGUAGE:-auto}" \
+            --gen-kwargs '{"word_timestamps": true}' 2>&1 || TRANSCRIBE_ERROR="mlx_audio.stt.generate exited with an error"
+        ;;
     mlx)
         USED_MODEL="$MLX_MODEL"
         echo "=== Transcription (mlx-whisper, $USED_MODEL) ==="
@@ -202,6 +239,8 @@ if [[ "$BACKEND" != "none" && -z "$TRANSCRIBE_ERROR" ]]; then
     if [[ -n "$TRANSCRIPT_SOURCE" ]]; then
         RESULT=$(python3 "$HELPER" transcript "$TRANSCRIPT_SOURCE" "$OFFSET" "$TRANSCRIPT_FILE")
         IFS=$'\t' read -r SEGMENTS DETECTED_LANGUAGE <<< "$RESULT"
+        # Cohere's JSON does not name the language.
+        [[ "$DETECTED_LANGUAGE" == "unknown" && -n "$LANGUAGE" ]] && DETECTED_LANGUAGE="$LANGUAGE"
         TRANSCRIBED="true"
         echo "Transcription complete: $SEGMENTS segments, language: $DETECTED_LANGUAGE"
     else
