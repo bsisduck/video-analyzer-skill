@@ -25,7 +25,7 @@ Follows the [Agent Skills](https://agentskills.io) open standard.
 | Medium | 1-3 min | 1 frame/sec | Detailed with transcription |
 | Long | 3-10 min | 1 frame/10sec | Transcription + visual overview |
 | Extended | 10+ min | 1 frame/20sec, lowered to fit 60 frames | Transcription-dominant |
-| Custom | Any | User-specified, up to 200 frames | User-defined focus |
+| Custom | Any | User-specified, up to 1000 frames | User-defined focus |
 
 ## Prerequisites
 
@@ -128,7 +128,8 @@ video-analyzer-skill/
 │   ├── extract-subtitles.sh          # Embedded subtitles to SRT
 │   └── vahelper.py                   # Shared logic: stream selection, JSON, time maths
 └── tests/
-    ├── run-tests.sh                  # End-to-end tests on synthetic videos
+    ├── run-tests.sh                  # Full suite: lint, unit, end-to-end on synthetic videos
+    ├── run.sh                        # Key-frame regression tests only (test_*.sh)
     └── test_vahelper.py              # Unit tests
 ```
 

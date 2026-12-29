@@ -30,7 +30,9 @@ import tempfile
 # dvd_subtitle or hdmv_pgs_subtitle cannot be used as a transcript).
 TEXT_SUBTITLE_CODECS = {"subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text"}
 
-FRAME_CAP = 200          # most frames a single analysis will sample
+FRAME_CAP = 200          # most frames sampled at a tier's default rate
+CUSTOM_FRAME_CAP = 1000  # cap when the user asked for a specific rate
+MAX_FPS = 120
 EXTENDED_FRAME_CAP = 60  # tighter cap for the transcription-led extended tier
 GRID_TARGET_WIDTH = 1920  # widest grid; stays under client/API downscale limits
 MAX_KEY_FRAMES = 20
@@ -211,11 +213,13 @@ def cmd_info(args):
         fps = float(args.fps)
         if fps <= 0:
             die("fps override must be greater than 0")
+        if fps > MAX_FPS:
+            die(f"fps override must be at most {MAX_FPS}")
         tier = "custom"
         description = f"Custom: {fps:g} frames/sec (user override)"
 
     requested_fps = fps
-    cap = EXTENDED_FRAME_CAP if tier == "extended" else FRAME_CAP
+    cap = {"custom": CUSTOM_FRAME_CAP, "extended": EXTENDED_FRAME_CAP}.get(tier, FRAME_CAP)
     expected = max(1, int(effective * fps))
     fps_capped = expected > cap
     max_frames = 0
